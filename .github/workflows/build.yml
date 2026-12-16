@@ -1,0 +1,58 @@
+name: build-apk
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: unzip -o nightwall-android.zip -d .
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Publish APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk nightwall-debug.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightwall-debug-apk
+          path: nightwall-debug.apk
+
+      - name: Render preview frames
+        continue-on-error: true
+        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace || echo "preview render failed"
+
+      - name: Show preview files
+        continue-on-error: true
+        run: ls -l preview || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: preview-frames
+          path: preview/*.png
+          if-no-files-found: warn
+
+      - name: Commit APK to repo
+        run: |
+          git config user.name "build-bot"
+          git config user.email "build-bot@users.noreply.github.com"
+          git add -f nightwall-debug.apk
+          git add -f preview/*.png || true
+          git commit -m "Build nightwall-debug.apk" || echo "nothing to commit"
+          git push || echo "push skipped"
